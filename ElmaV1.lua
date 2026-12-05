@@ -1,0 +1,2134 @@
+-- [[ Elma Hub V1 - Rivals (Unified: No VoidSpam + Orbit 7.2/30/15 + 5M Counter + ESP/Triggerbot/DeviceSpoofer/InfJump) ]]
+local repo = "https://raw.githubusercontent.com/Haazfftrfcc/ELISBEST/main/"
+
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+
+local Window = Library:CreateWindow({
+	Title = "Elma Hub V1 | Rivals",
+})
+
+local Tabs = {
+	Main = Window:AddTab("Main"),
+	Visuals = Window:AddTab("Visuals"),
+	Misc = Window:AddTab("Misc"),
+	Counter = Window:AddTab("Counter"),
+}
+
+-- Main 탭 그룹박스 순서: 1(좌) Ragebot & Movement / 2(우) Aimbot & FOV Controls / 3(좌) Desync / Orbit Settings
+local MainGroup = Tabs.Main:AddGroupbox("Ragebot & Movement")
+local AimbotGroup = Tabs.Main:AddGroupbox("Aimbot & FOV Controls")
+local MobileGroup = Tabs.Main:AddGroupbox("Desync / Orbit Settings")
+
+-- Visuals 탭 그룹박스: ESP & Triggerbot
+local EspGroup = Tabs.Visuals:AddGroupbox("ESP Controls")
+local TriggerGroup = Tabs.Visuals:AddGroupbox("Triggerbot & Spoofer")
+
+-- Misc 탭 그룹박스: Misc Controls
+local MiscGroup = Tabs.Misc:AddGroupbox("Misc Controls")
+
+-- Counter 탭 그룹박스: 1(좌) Counter Controls & Distances / 2(우) Pattern Detection & Bounds
+local CounterMainGroup = Tabs.Counter:AddGroupbox("Counter Controls & Distances")
+local CounterPatternGroup = Tabs.Counter:AddGroupbox("Pattern Detection & Bounds")
+
+-- ==========================================
+-- [서비스 및 모듈 초기화]
+-- ==========================================
+
+local repS = cloneref(game:GetService("ReplicatedStorage"))
+local plrs = cloneref(game:GetService("Players"))
+local runS = cloneref(game:GetService("RunService"))
+local ws = cloneref(game:GetService("Workspace"))
+local UIS = cloneref(game:GetService("UserInputService"))
+local VIM = game:GetService("VirtualInputManager")
+local lplr = plrs.LocalPlayer
+local camera = ws.CurrentCamera
+
+local util = require(repS.Modules.Utility)
+local enum = require(repS.Modules.EnumLibrary)
+local FighterController = require(lplr.PlayerScripts.Controllers.FighterController)
+local SpectateController = require(lplr.PlayerScripts.Controllers:WaitForChild("SpectateController"))
+
+local PlayerModule = require(lplr:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
+local ControlModule = PlayerModule:GetControls()
+
+getgenv().Config = {
+	Enabled = true,
+	FireRate = 0.000001,
+	WeaponSlot = "Primary",
+	EmoteID = 83194012641579,
+	StopOnMove = false,
+	FadeIn = 0.1,
+	FadeOut = 0.1,
+	Weight = 1,
+	Speed = 1,
+	AllowInvisible = true,
+
+	-- 이동 모드 설정 ('RandomTeleport', 'Orbit', 'Behind') - VoidSpam 제거
+	MoveMode = "RandomTeleport",
+
+	-- Random Teleport Settings & Bounds Protection:
+	RandomTeleport = true,
+	MinTeleportRadius = 3,
+	MaxTeleportRadius = 8,
+	HeightOffsetMin = -1,
+	HeightOffsetMax = 3,
+	BehindDistance = 5,
+	DeathDropThreshold = -5.5,
+
+	-- Orbit Settings (Radius 7.2, Speed 30, Height 15)
+	OrbitSpeed = 30,
+	OrbitRadius = 7.2,
+	OrbitHeight = 15,
+
+	-- Knife Mode Settings
+	KnifeMode = false,
+	KnifeTargetUsername = "",
+	KnifeFollowDistance = 5,
+	KnifeHeightOffset = 0,
+	KnifeLockCamera = true,
+
+	-- Aimbot Settings
+	AimbotEnabled = false,
+	FovRadius = 150,
+	TeamCheck = false,
+	KillCheck = false,
+	WallCheck = false,
+	TargetPartName = "Head",
+	CustomColor = Color3.fromRGB(255, 255, 255),
+	RainbowColor = false,
+	FovFilled = true,
+	FovFillTransparency = 0.15,
+	CrosshairVisible = true,
+
+	-- ESP & Triggerbot & Device Spoofer & InfJump Settings (from script.txt)
+	ESP_Enabled = false,
+	ESP_Highlight = true,
+	ESP_Name = true,
+	ESP_Studs = true,
+	ESP_Tracer = false,
+	ESP_BoxTransparency = 0.5,
+	ESP_MaxDistance = 500,
+	Triggerbot_Enabled = false,
+	Triggerbot_MaxDistance = 1000,
+	InfJump_Enabled = false,
+	DeviceSpoofer_Active = nil,
+
+	-- Rivals Arena Bounds Limits
+	MinBoundsY = 0,
+	MaxBoundsY = 50000000,
+	MaxDistanceFromTarget = 50000000,
+}
+
+getgenv().CounterConfig = {
+	Enabled = false,
+	FireRate = 0.0000001,
+	WeaponSlot = "Primary",
+
+	-- 카운터 거리 및 회피 설정 (최대 5,000,000)
+	PreferredCounterDist = 18,
+	MinSafeDist = 13,
+	MaxEngageDist = 5000000,
+	EvadeStepDist = 14,
+	SafeHeightOffset = 5,
+
+	-- 패턴 감지 민감도
+	VerticalBurstThreshold = 6.5,
+	LateralBurstThreshold = 7.5,
+	VoidDropY = 5,
+	SpamWindow = 0.45,
+	SpamEventThreshold = 5,
+
+	-- 맵 경계 보호 (최대 5,000,000)
+	MinBoundsY = 2,
+	MaxBoundsY = 5000000,
+	ArenaRadiusLimit = 5000000,
+}
+
+-- Anti-Kill / Hazard / Chainsaw & SubSpace Tripmine Void Cleaner
+local function handleDangerousItems()
+	for _, obj in ipairs(ws:GetDescendants()) do
+		local name = obj.Name:lower()
+		if name:find("kill") or name:find("lava") or name:find("death") or name:find("hazard") or name:find("damage") or name:find("chainsaw") or name:find("subspace tripmine") then
+			pcall(function()
+				if obj:IsA("BasePart") then
+					obj.CFrame = CFrame.new(obj.Position.X, -500, obj.Position.Z)
+					obj.AssemblyLinearVelocity = Vector3.zero
+					obj.AssemblyAngularVelocity = Vector3.zero
+					obj.Anchored = true
+				elseif obj:IsA("Model") then
+					local primary = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+					if primary then
+						primary.CFrame = CFrame.new(primary.Position.X, -500, primary.Position.Z)
+						primary.Anchored = true
+					end
+				end
+			end)
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		handleDangerousItems()
+		task.wait(0.5)
+	end
+end)
+
+ws.DescendantAdded:Connect(function(obj)
+	local name = obj.Name:lower()
+	if name:find("kill") or name:find("lava") or name:find("death") or name:find("hazard") or name:find("damage") or name:find("chainsaw") or name:find("subspace tripmine") then
+		pcall(function()
+			if obj:IsA("BasePart") then
+				obj.CFrame = CFrame.new(obj.Position.X, -500, obj.Position.Z)
+				obj.AssemblyLinearVelocity = Vector3.zero
+				obj.AssemblyAngularVelocity = Vector3.zero
+				obj.Anchored = true
+			elseif obj:IsA("Model") then
+				local primary = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+				if primary then
+					primary.CFrame = CFrame.new(primary.Position.X, -500, primary.Position.Z)
+					primary.Anchored = true
+				end
+			end
+		end)
+	end
+end)
+
+local slots = {
+	Primary = 1,
+	Secondary = 2,
+	Melee = 3,
+}
+
+local function getSlotNumber()
+	if getgenv().CounterConfig.Enabled and not getgenv().Config.Enabled then
+		return slots[getgenv().CounterConfig.WeaponSlot] or 1
+	end
+	return slots[getgenv().Config.WeaponSlot] or 1
+end
+
+task.spawn(function()
+	local localFighter = FighterController.LocalFighter
+	while not localFighter do
+		task.wait(0.1)
+		localFighter = FighterController.LocalFighter
+	end
+	pcall(function() localFighter:EquipItem(getSlotNumber()) end)
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if (not getgenv().Config.Enabled and not getgenv().CounterConfig.Enabled) or getgenv().Config.KnifeMode then continue end
+		local localFighter = FighterController.LocalFighter
+		if localFighter then
+			pcall(function() localFighter:EquipItem(getSlotNumber()) end)
+		end
+	end
+end)
+
+-- Emote Player Logic
+local CurrentTrack
+local character = lplr.Character or lplr.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local lastPosition = character.PrimaryPart and character.PrimaryPart.Position or Vector3.new()
+
+lplr.CharacterAdded:Connect(function(newCharacter)
+	character = newCharacter
+	humanoid = character:WaitForChild("Humanoid")
+	lastPosition = character.PrimaryPart and character.PrimaryPart.Position or Vector3.new()
+end)
+
+local function LoadTrack(id)
+	if CurrentTrack then CurrentTrack:Stop(0) end
+	local animId = "rbxassetid://" .. tostring(id)
+	local ok, result = pcall(function() return game:GetObjects(animId) end)
+	if ok and result and #result > 0 then
+		local anim = result[1]
+		if anim:IsA("Animation") then animId = anim.AnimationId end
+	end
+	local newAnim = Instance.new("Animation")
+	newAnim.AnimationId = animId
+	local newTrack = humanoid:LoadAnimation(newAnim)
+	newTrack.Priority = Enum.AnimationPriority.Action4
+	local weight = getgenv().Config.Weight == 0 and 0.001 or getgenv().Config.Weight
+	newTrack:Play(getgenv().Config.FadeIn, weight, getgenv().Config.Speed)
+	CurrentTrack = newTrack
+	return newTrack
+end
+
+task.spawn(function()
+	task.wait(1)
+	pcall(function() LoadTrack(getgenv().Config.EmoteID) end)
+end)
+
+-- Collision / Invisibility Handling
+local originalCollisionStates = {}
+local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+
+local function saveCollisionStates()
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") and part ~= humanoidRootPart then
+			originalCollisionStates[part] = part.CanCollide
+		end
+	end
+end
+
+local function disableCollisionsExceptRootPart()
+	if not getgenv().Config.AllowInvisible then return end
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") and part ~= humanoidRootPart then
+			part.CanCollide = false
+		end
+	end
+end
+
+local function restoreCollisionStates()
+	for part, canCollide in pairs(originalCollisionStates) do
+		if part and part.Parent then part.CanCollide = canCollide end
+	end
+	originalCollisionStates = {}
+end
+
+saveCollisionStates()
+
+runS.Stepped:Connect(function()
+	if character and character.Parent and getgenv().Config.AllowInvisible then
+		disableCollisionsExceptRootPart()
+	end
+end)
+
+lplr.CharacterAdded:Connect(function(newCharacter)
+	restoreCollisionStates()
+	character = newCharacter
+	humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+	saveCollisionStates()
+	task.wait(1)
+	pcall(function() LoadTrack(getgenv().Config.EmoteID) end)
+end)
+
+runS.RenderStepped:Connect(function()
+	if character.PrimaryPart then
+		if getgenv().Config.StopOnMove and CurrentTrack and CurrentTrack.IsPlaying then
+			local moved = (character.PrimaryPart.Position - lastPosition).Magnitude > 0.1
+			local jumped = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Jumping
+			if moved or jumped then
+				CurrentTrack:Stop(getgenv().Config.FadeOut)
+				CurrentTrack = nil
+			end
+		end
+		lastPosition = character.PrimaryPart.Position
+	end
+end)
+
+local lastFire = 0
+local deflecting = {}
+plrs.PlayerRemoving:Connect(function(player) deflecting[player] = nil end)
+
+local function updateDeflection()
+	if not FighterController or not FighterController.Objects then return end
+	for _, fighterObj in FighterController.Objects do
+		local player = fighterObj.Player
+		if not player then continue end
+		if not fighterObj.Entity or not fighterObj.Entity:IsAlive() or fighterObj:Get("IsSpectating") then
+			deflecting[player] = false
+			continue
+		end
+		local equipped = fighterObj.EquippedItem
+		local itemName = equipped and equipped.ViewModel and equipped.ViewModel.Name or ""
+		local isDeflecting = (itemName == "Katana" or itemName == "Chainsaw") and (equipped._attack_cooldown and equipped._attack_cooldown > tick()) or false
+		deflecting[player] = isDeflecting
+	end
+end
+
+local function isEnemy(player)
+	if player == lplr then return false end
+	local duel = SpectateController.CurrentDuelSubject
+	local localDueler = duel and duel:GetDueler(lplr)
+	local localTeam = localDueler and localDueler:Get("TeamID") or nil
+	if localTeam and duel and duel.Duelers then
+		for _, dueler in duel.Duelers do
+			if dueler.Player == player then
+				return dueler:Get("TeamID") ~= localTeam
+			end
+		end
+	end
+	local pTeam = player:GetAttribute("TeamID")
+	local lTeam = lplr:GetAttribute("TeamID")
+	if pTeam and lTeam then return pTeam ~= lTeam end
+	return true
+end
+
+local function getClosestTarget()
+	local char = lplr.Character
+	if not char then return nil, nil, nil end
+	local myRoot = char:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return nil, nil, nil end
+	local closestPlayer, closestRoot, closestHead = nil, nil, nil
+	local closestDist = 50000000
+	for _, player in plrs:GetPlayers() do
+		if not isEnemy(player) then continue end
+		local pChar = player.Character
+		if not pChar then continue end
+		local pRoot = pChar:FindFirstChild("HumanoidRootPart")
+		local pHead = pChar:FindFirstChild("Head")
+		local pHum = pChar:FindFirstChildWhichIsA("Humanoid")
+		if not (pRoot and pHead and pHum) then continue end
+		local dist = (myRoot.Position - pRoot.Position).Magnitude
+		if dist < closestDist then
+			closestDist = dist
+			closestPlayer = player
+			closestRoot = pRoot
+			closestHead = pHead
+		end
+	end
+	return closestPlayer, closestRoot, closestHead
+end
+
+-- ==========================================
+-- [Device Spoofer 로직 (script.txt)]
+-- ==========================================
+local SetControlsRemote = nil
+pcall(function()
+	SetControlsRemote = repS
+		:WaitForChild("Remotes", 5)
+		:WaitForChild("Replication", 5)
+		:WaitForChild("Fighter", 5)
+		:WaitForChild("SetControls", 5)
+end)
+
+local function spoofDevice(deviceValue)
+	if not SetControlsRemote then return end
+	pcall(function()
+		SetControlsRemote:FireServer(deviceValue)
+	end)
+end
+
+local function reapplySpooferOnLoad()
+	if getgenv().Config.DeviceSpoofer_Active then
+		task.wait(1.5)
+		spoofDevice(getgenv().Config.DeviceSpoofer_Active)
+	end
+end
+
+lplr.CharacterAdded:Connect(function(newChar)
+	newChar.ChildAdded:Connect(function(child)
+		if child.Name == "HumanoidRootPart" then
+			reapplySpooferOnLoad()
+		end
+	end)
+end)
+
+-- ==========================================
+-- [Drawing 기반 FOV, 크로스헤어, Tracer 초기화]
+-- ==========================================
+local FOVCircle, FOVFill, CrosshairLine1, CrosshairLine2 = nil, nil, nil, nil
+local tracerLines = {}
+
+if Drawing and Drawing.new then
+	FOVCircle = Drawing.new("Circle")
+	FOVCircle.Thickness = 1.5
+	FOVCircle.Filled = false
+	FOVCircle.NumSides = 64
+
+	FOVFill = Drawing.new("Circle")
+	FOVFill.Filled = true
+	FOVFill.NumSides = 64
+
+	CrosshairLine1 = Drawing.new("Line")
+	CrosshairLine1.Thickness = 1.5
+
+	CrosshairLine2 = Drawing.new("Line")
+	CrosshairLine2.Thickness = 1.5
+end
+
+local function getTracerLine(player)
+	if tracerLines[player] then return tracerLines[player] end
+	if not (Drawing and Drawing.new) then return nil end
+	local ok, line = pcall(function()
+		local d = Drawing.new("Line")
+		d.Thickness = 1.5
+		d.Color = Color3.fromRGB(255, 255, 255)
+		d.Transparency = 1
+		d.Visible = false
+		return d
+	end)
+	if ok and line then
+		tracerLines[player] = line
+		return line
+	end
+	return nil
+end
+
+local function hideTracerLines()
+	for _, line in pairs(tracerLines) do
+		pcall(function() line.Visible = false end)
+	end
+end
+
+plrs.PlayerRemoving:Connect(function(player)
+	local line = tracerLines[player]
+	if line then
+		tracerLines[player] = nil
+		pcall(function()
+			line.Visible = false
+			line:Remove()
+		end)
+	end
+end)
+
+local function updateTracer()
+	camera = ws.CurrentCamera
+	if not getgenv().Config.ESP_Enabled or not getgenv().Config.ESP_Tracer or not camera then
+		hideTracerLines()
+		return
+	end
+	local localRoot = lplr.Character and lplr.Character:FindFirstChild("HumanoidRootPart")
+	if not localRoot then
+		hideTracerLines()
+		return
+	end
+
+	local vp = camera.ViewportSize
+	local origin = Vector2.new(vp.X / 2, vp.Y / 2)
+	local seen = {}
+
+	for _, player in ipairs(plrs:GetPlayers()) do
+		if player == lplr or not isEnemy(player) then continue end
+		local pChar = player.Character
+		local pHum = pChar and pChar:FindFirstChildOfClass("Humanoid")
+		local pRoot = pChar and pChar:FindFirstChild("HumanoidRootPart")
+		if pHum and pHum.Health > 0 and pRoot then
+			local dist = (pRoot.Position - localRoot.Position).Magnitude
+			if dist <= getgenv().Config.ESP_MaxDistance then
+				local pHead = pChar:FindFirstChild("Head")
+				local targetPos = pHead and pHead.Position or pRoot.Position
+				local ok, sp = pcall(function() return camera:WorldToViewportPoint(targetPos) end)
+				if ok and sp.Z > 0 then
+					local line = getTracerLine(player)
+					if line then
+						line.From = origin
+						line.To = Vector2.new(sp.X, sp.Y)
+						line.Visible = true
+						seen[player] = true
+					end
+				end
+			end
+		end
+	end
+
+	for player, line in pairs(tracerLines) do
+		if not seen[player] then
+			pcall(function() line.Visible = false end)
+		end
+	end
+end
+
+-- ==========================================
+-- [ESP 로직 (Highlight + Billboard Health/Name/Studs)]
+-- ==========================================
+local ESP_BOX_COLOR = Color3.fromRGB(255, 255, 255)
+local ESP_GUI_WIDTH = 220
+local ESP_GUI_HEIGHT = 58
+local HEALTH_BAR_WIDTH = 120
+local HEALTH_BAR_HEIGHT = 7
+
+local function makeCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+	return c
+end
+
+local function removeESPObjects(char)
+	if not char then return end
+	for _, name in ipairs({ "ESP_Highlight", "ESP_Billboard", "ESP_HealthBar", "HealthBackground", "HealthOutline" }) do
+		local obj = char:FindFirstChild(name)
+		if obj then
+			pcall(function() obj:Destroy() end)
+		end
+	end
+end
+
+local function createESPBillboard(char, head)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "ESP_Billboard"
+	billboard.Adornee = head
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = getgenv().Config.ESP_MaxDistance
+	billboard.Size = UDim2.fromOffset(ESP_GUI_WIDTH, ESP_GUI_HEIGHT)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, 2.7, 0)
+	billboard.ClipsDescendants = false
+	billboard.Parent = char
+
+	local healthOutline = Instance.new("Frame")
+	healthOutline.Name = "HealthOutline"
+	healthOutline.Position = UDim2.fromOffset((ESP_GUI_WIDTH - HEALTH_BAR_WIDTH) / 2 - 1, 1)
+	healthOutline.Size = UDim2.fromOffset(HEALTH_BAR_WIDTH + 2, HEALTH_BAR_HEIGHT + 2)
+	healthOutline.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	healthOutline.BackgroundTransparency = 0.15
+	healthOutline.BorderSizePixel = 0
+	healthOutline.ZIndex = 5
+	healthOutline.Parent = billboard
+	makeCorner(healthOutline, 4)
+
+	local healthBackground = Instance.new("Frame")
+	healthBackground.Name = "HealthBackground"
+	healthBackground.Position = UDim2.fromOffset(1, 1)
+	healthBackground.Size = UDim2.fromOffset(HEALTH_BAR_WIDTH, HEALTH_BAR_HEIGHT)
+	healthBackground.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	healthBackground.BorderSizePixel = 0
+	healthBackground.ZIndex = 6
+	healthBackground.Parent = healthOutline
+	makeCorner(healthBackground, 3)
+
+	local healthBar = Instance.new("Frame")
+	healthBar.Name = "ESP_HealthBar"
+	healthBar.Position = UDim2.fromOffset(0, 0)
+	healthBar.Size = UDim2.fromOffset(HEALTH_BAR_WIDTH, HEALTH_BAR_HEIGHT)
+	healthBar.BackgroundColor3 = Color3.fromRGB(0, 220, 80)
+	healthBar.BorderSizePixel = 0
+	healthBar.ZIndex = 7
+	healthBar.Parent = healthBackground
+	makeCorner(healthBar, 3)
+
+	local infoLabel = Instance.new("TextLabel")
+	infoLabel.Name = "ESP_Info"
+	infoLabel.Position = UDim2.fromOffset(0, 14)
+	infoLabel.Size = UDim2.fromOffset(ESP_GUI_WIDTH, 22)
+	infoLabel.BackgroundTransparency = 1
+	infoLabel.Font = Enum.Font.GothamBold
+	infoLabel.TextSize = 14
+	infoLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	infoLabel.TextStrokeTransparency = 0.45
+	infoLabel.TextXAlignment = Enum.TextXAlignment.Center
+	infoLabel.TextYAlignment = Enum.TextYAlignment.Center
+	infoLabel.Text = ""
+	infoLabel.ZIndex = 8
+	infoLabel.Parent = billboard
+
+	return billboard
+end
+
+local function updateESP()
+	if not getgenv().Config.ESP_Enabled then
+		for _, player in ipairs(plrs:GetPlayers()) do
+			if player ~= lplr and player.Character then
+				removeESPObjects(player.Character)
+			end
+		end
+		return
+	end
+
+	local localRoot = lplr.Character and lplr.Character:FindFirstChild("HumanoidRootPart")
+	if not localRoot then return end
+
+	for _, player in ipairs(plrs:GetPlayers()) do
+		if player == lplr then continue end
+		local pChar = player.Character
+		if not pChar then continue end
+		if not isEnemy(player) then
+			removeESPObjects(pChar)
+			continue
+		end
+
+		local pHum = pChar:FindFirstChildOfClass("Humanoid")
+		local pRoot = pChar:FindFirstChild("HumanoidRootPart")
+		local pHead = pChar:FindFirstChild("Head")
+		if not pHum or pHum.Health <= 0 or not pRoot or not pHead then
+			removeESPObjects(pChar)
+			continue
+		end
+
+		local dist = (pRoot.Position - localRoot.Position).Magnitude
+		if dist > getgenv().Config.ESP_MaxDistance then
+			removeESPObjects(pChar)
+			continue
+		end
+
+		local highlight = pChar:FindFirstChild("ESP_Highlight")
+		if getgenv().Config.ESP_Highlight then
+			if not highlight then
+				highlight = Instance.new("Highlight")
+				highlight.Name = "ESP_Highlight"
+				highlight.Adornee = pChar
+				highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				highlight.Parent = pChar
+			end
+			highlight.FillColor = ESP_BOX_COLOR
+			highlight.FillTransparency = getgenv().Config.ESP_BoxTransparency
+			highlight.OutlineColor = ESP_BOX_COLOR
+			highlight.OutlineTransparency = 0
+			highlight.Enabled = true
+		elseif highlight then
+			highlight:Destroy()
+		end
+
+		local billboard = pChar:FindFirstChild("ESP_Billboard")
+		if not billboard or not billboard:IsA("BillboardGui") then
+			if billboard then billboard:Destroy() end
+			billboard = createESPBillboard(pChar, pHead)
+		end
+
+		billboard.Adornee = pHead
+		billboard.MaxDistance = getgenv().Config.ESP_MaxDistance
+		billboard.Enabled = true
+
+		local healthOutline = billboard:FindFirstChild("HealthOutline")
+		local healthBackground = healthOutline and healthOutline:FindFirstChild("HealthBackground")
+		local healthBar = healthBackground and healthBackground:FindFirstChild("ESP_HealthBar")
+		if healthBar then
+			local hpPct = math.clamp(pHum.Health / math.max(pHum.MaxHealth, 1), 0, 1)
+			healthBar.Size = UDim2.fromOffset(math.max(0, math.floor(HEALTH_BAR_WIDTH * hpPct)), HEALTH_BAR_HEIGHT)
+			if hpPct > 0.6 then
+				healthBar.BackgroundColor3 = Color3.fromRGB(0, 220, 80)
+			elseif hpPct > 0.3 then
+				healthBar.BackgroundColor3 = Color3.fromRGB(255, 190, 0)
+			else
+				healthBar.BackgroundColor3 = Color3.fromRGB(235, 45, 45)
+			end
+		end
+
+		local infoLabel = billboard:FindFirstChild("ESP_Info")
+		if infoLabel then
+			local showName = getgenv().Config.ESP_Name
+			local showStuds = getgenv().Config.ESP_Studs
+			if showName and showStuds then
+				infoLabel.Text = player.Name .. " | " .. string.format("%.1f studs", dist)
+				infoLabel.Visible = true
+			elseif showName then
+				infoLabel.Text = player.Name
+				infoLabel.Visible = true
+			elseif showStuds then
+				infoLabel.Text = string.format("%.1f studs", dist)
+				infoLabel.Visible = true
+			else
+				infoLabel.Text = ""
+				infoLabel.Visible = false
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.15)
+		pcall(updateESP)
+	end
+end)
+
+-- ==========================================
+-- [Triggerbot 로직 (script.txt)]
+-- ==========================================
+local HITBOX_PARTS = {
+	"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
+	"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+	"LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg",
+}
+
+local function hasLineOfSightTrigger(part)
+	camera = ws.CurrentCamera
+	if not part or not part.Parent or not camera then return false end
+	local rParams = RaycastParams.new()
+	rParams.FilterType = Enum.RaycastFilterType.Blacklist
+	local blacklist = {}
+	if lplr.Character then table.insert(blacklist, lplr.Character) end
+	for _, p in ipairs(plrs:GetPlayers()) do
+		if p ~= lplr and p.Character and p.Character ~= part.Parent then
+			table.insert(blacklist, p.Character)
+		end
+	end
+	rParams.FilterDescendantsInstances = blacklist
+	local offset = part.Position - camera.CFrame.Position
+	local dist = offset.Magnitude
+	if dist <= 0 then return false end
+	local result = ws:Raycast(camera.CFrame.Position, offset.Unit * dist, rParams)
+	return not result or not result.Instance or result.Instance:IsDescendantOf(part.Parent)
+end
+
+local function getPartScreenBounds(part)
+	camera = ws.CurrentCamera
+	if not camera or not part or not part.Parent then return nil end
+	local cf, halfSize = part.CFrame, part.Size * 0.5
+	local sx, sy, sz = halfSize.X, halfSize.Y, halfSize.Z
+	local corners = {
+		cf * Vector3.new(sx, sy, sz), cf * Vector3.new(-sx, sy, sz),
+		cf * Vector3.new(sx, -sy, sz), cf * Vector3.new(-sx, -sy, sz),
+		cf * Vector3.new(sx, sy, -sz), cf * Vector3.new(-sx, sy, -sz),
+		cf * Vector3.new(sx, -sy, -sz), cf * Vector3.new(-sx, -sy, -sz),
+	}
+	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+	local anyOnScreen = false
+	for _, c in ipairs(corners) do
+		local res, onScreen = camera:WorldToViewportPoint(c)
+		if onScreen and res.Z > 0 then
+			anyOnScreen = true
+			if res.X < minX then minX = res.X end
+			if res.Y < minY then minY = res.Y end
+			if res.X > maxX then maxX = res.X end
+			if res.Y > maxY then maxY = res.Y end
+		end
+	end
+	if not anyOnScreen then return nil end
+	return minX, minY, maxX, maxY
+end
+
+local function shouldTriggerFire()
+	camera = ws.CurrentCamera
+	if not getgenv().Config.Triggerbot_Enabled or not camera then return false end
+	local char = lplr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum or hum.Health <= 0 then return false end
+
+	local vp = camera.ViewportSize
+	local cx, cy = vp.X / 2, vp.Y / 2
+	local camPos = camera.CFrame.Position
+
+	for _, player in ipairs(plrs:GetPlayers()) do
+		if player == lplr or not isEnemy(player) then continue end
+		local pChar = player.Character
+		local pHum = pChar and pChar:FindFirstChildOfClass("Humanoid")
+		local pRoot = pChar and pChar:FindFirstChild("HumanoidRootPart")
+		if not pHum or pHum.Health <= 0 or not pRoot then continue end
+		if (pRoot.Position - camPos).Magnitude > getgenv().Config.Triggerbot_MaxDistance then continue end
+
+		for _, partName in ipairs(HITBOX_PARTS) do
+			local part = pChar:FindFirstChild(partName)
+			if part and hasLineOfSightTrigger(part) then
+				local minX, minY, maxX, maxY = getPartScreenBounds(part)
+				if minX and cx >= minX and cx <= maxX and cy >= minY and cy <= maxY then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+task.spawn(function()
+	while true do
+		if shouldTriggerFire() then
+			camera = ws.CurrentCamera
+			if camera then
+				local cx = camera.ViewportSize.X / 2
+				local cy = camera.ViewportSize.Y / 2
+				pcall(function()
+					VIM:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+					VIM:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+				end)
+			end
+		end
+		task.wait()
+	end
+end)
+
+-- ==========================================
+-- [Aimbot 타겟 조회]
+-- ==========================================
+local function getClosestPlayerForAimbot()
+	camera = ws.CurrentCamera
+	if not camera then return nil end
+	local targetHead = nil
+	local shortestDist = math.huge
+	local screenCenter = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+
+	for _, player in pairs(plrs:GetPlayers()) do
+		if player ~= lplr and isEnemy(player) and player.Character then
+			local pChar = player.Character
+			local pHead = pChar:FindFirstChild(getgenv().Config.TargetPartName)
+			local pHum = pChar:FindFirstChildOfClass("Humanoid")
+
+			if getgenv().Config.TeamCheck and player.Team == lplr.Team then
+				continue
+			end
+
+			if getgenv().Config.KillCheck and (not pHum or pHum.Health <= 0) then
+				continue
+			end
+
+			if getgenv().Config.WallCheck and pHead then
+				local camPos = camera.CFrame.Position
+				local targetPartPos = pHead.Position
+				local rParams = RaycastParams.new()
+				rParams.FilterType = Enum.RaycastFilterType.Blacklist
+				rParams.FilterDescendantsInstances = { lplr.Character, pChar }
+				local rayResult = ws:Raycast(camPos, (targetPartPos - camPos).Unit * 50000000, rParams)
+				if rayResult then
+					continue
+				end
+			end
+
+			if pHead and pHum and pHum.Health > 0 then
+				local screenPos, onScreen = camera:WorldToViewportPoint(pHead.Position)
+				if onScreen then
+					local dist = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+					if dist < getgenv().Config.FovRadius and dist < shortestDist then
+						shortestDist = dist
+						targetHead = pHead
+					end
+				end
+			end
+		end
+	end
+	return targetHead
+end
+
+-- ==========================================
+-- [Knife Mode 로직 (Ragebot / Orbit 충돌 방지 포함)]
+-- ==========================================
+local function getKnifeRoot(player)
+	local char = player and player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function findKnifeTarget()
+	local targetName = getgenv().Config.KnifeTargetUsername or ""
+	if targetName ~= "" then
+		local lower = string.lower(targetName)
+		for _, plr in ipairs(plrs:GetPlayers()) do
+			if plr ~= lplr then
+				if string.find(string.lower(plr.Name), lower, 1, true)
+					or string.find(string.lower(plr.DisplayName), lower, 1, true) then
+					return plr
+				end
+			end
+		end
+		return nil
+	end
+
+	local myRoot = getKnifeRoot(lplr)
+	if not myRoot then return nil end
+
+	local closestPlayer = nil
+	local shortestDist = math.huge
+	for _, plr in ipairs(plrs:GetPlayers()) do
+		if plr ~= lplr then
+			local otherRoot = getKnifeRoot(plr)
+			if otherRoot then
+				local dist = (otherRoot.Position - myRoot.Position).Magnitude
+				if dist < shortestDist then
+					shortestDist = dist
+					closestPlayer = plr
+				end
+			end
+		end
+	end
+	return closestPlayer
+end
+
+runS.RenderStepped:Connect(function()
+	if not getgenv().Config.KnifeMode then return end
+
+	pcall(function()
+		local myRoot = getKnifeRoot(lplr)
+		local targetPlr = findKnifeTarget()
+		local targetRoot = getKnifeRoot(targetPlr)
+		if not myRoot or not targetRoot then return end
+
+		local lookDir = targetRoot.CFrame.LookVector.Unit
+		local behindPos = targetRoot.Position - (lookDir * getgenv().Config.KnifeFollowDistance) + Vector3.new(0, getgenv().Config.KnifeHeightOffset, 0)
+
+		local syncedCFrame = CFrame.lookAt(behindPos, behindPos + lookDir)
+		myRoot.AssemblyLinearVelocity = Vector3.zero
+		myRoot.AssemblyAngularVelocity = Vector3.zero
+		myRoot.CFrame = syncedCFrame
+
+		local activeCam = ws.CurrentCamera
+		if getgenv().Config.KnifeLockCamera and activeCam then
+			activeCam.CameraType = Enum.CameraType.Scriptable
+			local camPos = behindPos + Vector3.new(0, 2.5, 0) - (lookDir * 3)
+			activeCam.CFrame = CFrame.lookAt(camPos, behindPos + (lookDir * 10))
+		end
+	end)
+end)
+
+-- ==========================================
+-- [Ragebot Counter 로직 (거리 최대 5,000,000 지원)]
+-- ==========================================
+local targetTracker = {}
+local lastCounterFire = 0
+local counterStatusLabelControl = nil
+
+local function setCounterStatusText(text)
+	if counterStatusLabelControl and counterStatusLabelControl.Set then
+		counterStatusLabelControl.Set(text)
+	end
+end
+
+local function detectThreatPattern(player, targetRoot, myRoot)
+	local cfg = getgenv().CounterConfig
+	local now = tick()
+	local pos = targetRoot.Position
+	local vel = targetRoot.AssemblyLinearVelocity
+
+	local data = targetTracker[player]
+	if not data then
+		data = {
+			lastPos = pos,
+			lastTime = now,
+			lastAngle = nil,
+			events = {},
+		}
+		targetTracker[player] = data
+	end
+
+	local delta = pos - data.lastPos
+	local dY = delta.Y
+	local dXZ = Vector3.new(delta.X, 0, delta.Z).Magnitude
+
+	local toTargetXZ = Vector3.new(pos.X - myRoot.Position.X, 0, pos.Z - myRoot.Position.Z)
+	local currentAngle = math.atan2(toTargetXZ.Z, toTargetXZ.X)
+	local angularDelta = 0
+	if data.lastAngle then
+		angularDelta = math.abs(math.atan2(math.sin(currentAngle - data.lastAngle), math.cos(currentAngle - data.lastAngle)))
+	end
+
+	local myLook = myRoot.CFrame.LookVector
+	local dirFromMe = (pos - myRoot.Position).Unit
+	local forwardDot = myLook:Dot(dirFromMe)
+	local rightVec = myLook:Cross(Vector3.yAxis).Unit
+	local sideDot = math.abs(rightVec:Dot(dirFromMe))
+
+	local detected = {}
+
+	if pos.Y <= cfg.VoidDropY or vel.Y < -35 then
+		table.insert(detected, "VOIDSPAM")
+	end
+
+	if math.abs(dY) >= cfg.VerticalBurstThreshold or math.abs(vel.Y) >= 24 then
+		if (dY > 0) or (vel.Y > 0) then
+			table.insert(detected, "UP")
+		else
+			table.insert(detected, "DOWN")
+		end
+	end
+
+	local horizDist = toTargetXZ.Magnitude
+	if horizDist > 2 and horizDist < 35 and angularDelta >= 0.32 and dXZ >= 2.0 then
+		table.insert(detected, "ORBIT")
+	end
+
+	if dXZ >= cfg.LateralBurstThreshold or vel.Magnitude >= 36 then
+		if forwardDot < -0.25 then
+			table.insert(detected, "BEHIND")
+		elseif sideDot >= 0.45 then
+			table.insert(detected, "SIDE")
+		else
+			table.insert(detected, "DASH")
+		end
+	end
+
+	if #detected > 0 then
+		table.insert(data.events, now)
+	end
+	local filteredEvents = {}
+	for _, t in ipairs(data.events) do
+		if (now - t) <= cfg.SpamWindow then
+			table.insert(filteredEvents, t)
+		end
+	end
+	data.events = filteredEvents
+
+	if #data.events >= cfg.SpamEventThreshold then
+		table.insert(detected, "VOIDSPAM")
+	end
+
+	data.lastPos = pos
+	data.lastTime = now
+	data.lastAngle = currentAngle
+
+	return detected, delta, vel
+end
+
+local function clampSafePosition(candidatePos, targetPos)
+	local cfg = getgenv().CounterConfig
+	local maxBoundY = math.clamp(cfg.MaxBoundsY, cfg.MinBoundsY + 5, 5000000)
+	local radiusLimit = math.clamp(cfg.ArenaRadiusLimit, 1, 5000000)
+	local preferredDist = math.clamp(cfg.PreferredCounterDist, 1, 5000000)
+	local minSafe = math.clamp(cfg.MinSafeDist, 1, 5000000)
+
+	local x = candidatePos.X
+	local y = math.clamp(candidatePos.Y, cfg.MinBoundsY + 2, maxBoundY)
+	local z = candidatePos.Z
+
+	local flatFromOrigin = Vector3.new(x, 0, z).Magnitude
+	if flatFromOrigin > radiusLimit then
+		local dir = Vector3.new(x, 0, z).Unit * radiusLimit
+		x, z = dir.X, dir.Z
+	end
+
+	local safePos = Vector3.new(x, y, z)
+	local offsetFromTarget = safePos - targetPos
+	if offsetFromTarget.Magnitude < minSafe then
+		local pushDir = offsetFromTarget.Magnitude > 0.01 and offsetFromTarget.Unit or Vector3.new(0, 0, 1)
+		safePos = targetPos + (pushDir * preferredDist)
+		safePos = Vector3.new(safePos.X, math.clamp(safePos.Y, cfg.MinBoundsY + 2, maxBoundY), safePos.Z)
+	end
+
+	return safePos
+end
+
+local function computeCounterCFrame(myRoot, targetRoot, targetHead, patterns, vel)
+	local cfg = getgenv().CounterConfig
+	local preferredDist = math.clamp(cfg.PreferredCounterDist, 1, 5000000)
+	local minSafe = math.clamp(cfg.MinSafeDist, 1, 5000000)
+	local stepDist = math.clamp(cfg.EvadeStepDist, 1, 5000000)
+
+	local myPos = myRoot.Position
+	local tPos = targetRoot.Position
+	local awayFromTarget = (myPos - tPos)
+	if awayFromTarget.Magnitude < 0.01 then
+		awayFromTarget = Vector3.new(0, 0, 1)
+	end
+	local awayDir = awayFromTarget.Unit
+	local sideDir = Vector3.yAxis:Cross(awayDir).Unit
+
+	local desiredPos = tPos + (awayDir * preferredDist) + Vector3.new(0, cfg.SafeHeightOffset * 0.5, 0)
+
+	local hasVoidSpam = table.find(patterns, "VOIDSPAM") ~= nil
+	local hasOrbit = table.find(patterns, "ORBIT") ~= nil
+	local hasUp = table.find(patterns, "UP") ~= nil
+	local hasDown = table.find(patterns, "DOWN") ~= nil
+	local hasBehind = table.find(patterns, "BEHIND") ~= nil
+	local hasSide = table.find(patterns, "SIDE") ~= nil
+
+	if hasVoidSpam then
+		local safeY = math.max(tPos.Y + cfg.SafeHeightOffset + 4, 18)
+		desiredPos = Vector3.new(myPos.X, safeY, myPos.Z) + (awayDir * math.clamp(preferredDist + stepDist * 0.25, 1, 5000000))
+	elseif hasOrbit then
+		local orbitRadius = math.clamp(preferredDist + stepDist * 0.35, 1, 5000000)
+		local radialXZ = Vector3.new(myPos.X - tPos.X, 0, myPos.Z - tPos.Z)
+		local radialDir = radialXZ.Magnitude > 0.01 and radialXZ.Unit or awayDir
+		desiredPos = Vector3.new(tPos.X, myPos.Y, tPos.Z) + (radialDir * orbitRadius)
+	elseif hasUp or hasDown then
+		local yAdjust = hasUp and -2 or (cfg.SafeHeightOffset + 3)
+		desiredPos = tPos + (awayDir * preferredDist) + (sideDir * math.clamp(stepDist * 0.35, 1, 5000000)) + Vector3.new(0, yAdjust, 0)
+	elseif hasBehind or hasSide then
+		local moveDir = vel.Magnitude > 1 and vel.Unit or awayDir
+		local sidePush = hasSide and math.clamp(stepDist * 0.5, 1, 5000000) or math.clamp(stepDist * 0.2, 1, 5000000)
+		desiredPos = tPos - (moveDir * preferredDist) + (sideDir * sidePush) + Vector3.new(0, 2, 0)
+	else
+		local currentDist = (myPos - tPos).Magnitude
+		if currentDist < minSafe then
+			desiredPos = tPos + (awayDir * preferredDist) + Vector3.new(0, 2, 0)
+		else
+			desiredPos = myPos
+		end
+	end
+
+	desiredPos = clampSafePosition(desiredPos, tPos)
+	return CFrame.lookAt(desiredPos, targetHead.Position)
+end
+
+local function fireCounterAttack(originPos, targetHead)
+	local cfg = getgenv().CounterConfig
+	if not cfg.Enabled then return end
+	if tick() - lastCounterFire < cfg.FireRate then return end
+
+	local fighter = FighterController and FighterController.LocalFighter
+	if not fighter then return end
+	local item = fighter.EquippedItem
+	if not item then return end
+
+	local maxEngage = math.clamp(cfg.MaxEngageDist, 1, 5000000)
+	local dist = (originPos - targetHead.Position).Magnitude
+	if dist > maxEngage then return end
+
+	lastCounterFire = tick()
+
+	local targetPos = targetHead.Position
+	local aimCF = CFrame.lookAt(originPos, targetPos)
+	local targetCF = targetHead.CFrame
+
+	local jitter = Vector3.new(
+		(math.random() - 0.5) * 0.08,
+		(math.random() - 0.5) * 0.08,
+		(math.random() - 0.5) * 0.08
+	)
+	local aimedPos = targetPos + jitter
+	local objSpaceHeadOffset = targetHead.CFrame:ToObjectSpace(CFrame.new(aimedPos))
+
+	local c0 = string.char(0)
+	local c1 = string.char(1)
+	local c2 = string.char(2)
+	local c3 = string.char(3)
+
+	local cameradata = {
+		[c1] = {
+			[c0] = util:EncodeCFrame(aimCF),
+			[c1] = util:EncodeCFrame(targetCF),
+			[c2] = targetHead,
+			[c3] = util:EncodeCFrame(objSpaceHeadOffset),
+		}
+	}
+
+	pcall(function()
+		repS.Remotes.Replication.Fighter.UseItem:FireServer(
+			item:Get("ObjectID"),
+			enum:ToEnum("StartShooting"),
+			cameradata,
+			nil
+		)
+	end)
+end
+
+-- ==========================================
+-- [레이지봇 & Desync 메인 루프 (VoidSpam 제거 / Orbit 7.2-30-15 튕김 방지)]
+-- ==========================================
+runS.Heartbeat:Connect(function()
+	if getgenv().Config.KnifeMode then
+		getgenv().Config.Enabled = false
+		return
+	end
+
+	if lplr.Character and lplr.Character:FindFirstChild("HumanoidRootPart") then
+		local myRootPart = lplr.Character.HumanoidRootPart
+		if myRootPart.Position.Y < -40 then
+			myRootPart.CFrame = CFrame.new(myRootPart.Position.X, 50, myRootPart.Position.Z)
+			myRootPart.AssemblyLinearVelocity = Vector3.zero
+			myRootPart.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+
+	updateDeflection()
+	local targetPlayer, targetRoot, targetHead = getClosestTarget()
+	local desyncCF = nil
+
+	if targetPlayer and targetRoot and targetHead then
+		local pHum = targetPlayer.Character and targetPlayer.Character:FindFirstChildWhichIsA("Humanoid")
+		local isTargetDead = (not pHum or pHum.Health <= 0 or pHum.Health <= -150)
+
+		if isTargetDead then
+			local dropPos = targetRoot.Position + Vector3.new(0, getgenv().Config.DeathDropThreshold, 0)
+			desyncCF = CFrame.lookAt(dropPos, targetHead.Position) * CFrame.Angles(math.rad(180), 0, 0)
+		else
+			local targetPos = targetRoot.Position
+			local mode = getgenv().Config.MoveMode
+
+			if mode == "Orbit" then
+				local angle = tick() * getgenv().Config.OrbitSpeed
+				local radius = math.clamp(getgenv().Config.OrbitRadius, 2, 5000000)
+				local height = getgenv().Config.OrbitHeight
+				local offset = Vector3.new(math.cos(angle) * radius, height, math.sin(angle) * radius)
+				targetPos = targetRoot.Position + offset
+
+				if targetPos.Y < getgenv().Config.MinBoundsY then
+					targetPos = Vector3.new(targetPos.X, getgenv().Config.MinBoundsY + 2, targetPos.Z)
+				end
+				desyncCF = CFrame.lookAt(targetPos, targetHead.Position) * CFrame.Angles(math.rad(180), 0, 0)
+
+			elseif mode == "RandomTeleport" then
+				local angle = math.random() * math.pi * 2
+				local radius = math.random(getgenv().Config.MinTeleportRadius * 10, getgenv().Config.MaxTeleportRadius * 10) / 10
+				local height = math.random(getgenv().Config.HeightOffsetMin * 10, getgenv().Config.HeightOffsetMax * 10) / 10
+				local randomOffset = Vector3.new(math.cos(angle) * radius, height, math.sin(angle) * radius)
+				targetPos = targetRoot.Position + randomOffset
+
+				local validPos = true
+				if targetPos.Y < getgenv().Config.MinBoundsY or targetPos.Y > getgenv().Config.MaxBoundsY then
+					validPos = false
+				end
+				if (targetPos - targetRoot.Position).Magnitude > getgenv().Config.MaxDistanceFromTarget then
+					validPos = false
+				end
+				if not validPos then
+					targetPos = targetRoot.Position + Vector3.new(0, 2, 2)
+				end
+				desyncCF = CFrame.lookAt(targetPos, targetHead.Position) * CFrame.Angles(math.rad(180), 0, 0)
+
+			else
+				local behindOffset = Vector3.new(0, 0, getgenv().Config.BehindDistance)
+				targetPos = targetRoot.CFrame:PointToWorldSpace(behindOffset)
+				desyncCF = CFrame.lookAt(targetPos, targetHead.Position) * CFrame.Angles(math.rad(180), 0, 0)
+			end
+		end
+	else
+		local myRoot = lplr.Character and lplr.Character:FindFirstChild("HumanoidRootPart")
+		if myRoot then desyncCF = myRoot.CFrame end
+	end
+
+	if desyncCF and lplr.Character then
+		local myRoot = lplr.Character:FindFirstChild("HumanoidRootPart")
+		if myRoot then
+			local oldCF = myRoot.CFrame
+			local oldVel = Vector3.zero
+			local oldRotVel = Vector3.zero
+			myRoot.AssemblyLinearVelocity = Vector3.zero
+			myRoot.AssemblyAngularVelocity = Vector3.zero
+			myRoot.CFrame = desyncCF
+			runS:BindToRenderStep("__restore", 101, function()
+				if myRoot and myRoot.Parent then
+					myRoot.AssemblyLinearVelocity = oldVel
+					myRoot.AssemblyAngularVelocity = oldRotVel
+					myRoot.CFrame = oldCF
+				end
+				runS:UnbindFromRenderStep("__restore")
+			end)
+		end
+	end
+
+	if not getgenv().Config.Enabled then return end
+	if not targetPlayer or not targetHead or not targetRoot then return end
+	local pHum = targetPlayer.Character and targetPlayer.Character:FindFirstChildWhichIsA("Humanoid")
+	if not pHum or pHum.Health <= 0 or pHum.Health <= -150 then return end
+	if deflecting[targetPlayer] then return end
+	if not lplr.Character or not lplr.Character:FindFirstChild("HumanoidRootPart") then return end
+	if not FighterController or not FighterController.LocalFighter then return end
+	local item = FighterController.LocalFighter.EquippedItem
+	if not item then return end
+	if tick() - lastFire < getgenv().Config.FireRate then return end
+	lastFire = tick()
+
+	local originPos = desyncCF and desyncCF.Position or targetRoot.Position
+	local targetPos = targetHead.Position
+	local aimCF = CFrame.lookAt(originPos, targetPos)
+	local targetCF = targetHead.CFrame
+	local randomOffset = Vector3.new((math.random() - 0.5) * 0.1, (math.random() - 0.5) * 0.1, (math.random() - 0.5) * 0.1)
+	local aimedPos = targetPos + randomOffset
+	local objSpaceHeadOffset = targetHead.CFrame:ToObjectSpace(CFrame.new(aimedPos))
+	local cameradata = {}
+	local utf8_char_1 = string.char(1)
+	local utf8_char_0 = string.char(0)
+	local utf8_char_2 = string.char(2)
+	local utf8_char_3 = string.char(3)
+
+	cameradata[utf8_char_1] = {
+		[utf8_char_0] = util:EncodeCFrame(aimCF),
+		[utf8_char_1] = util:EncodeCFrame(targetCF),
+		[utf8_char_2] = targetHead,
+		[utf8_char_3] = util:EncodeCFrame(objSpaceHeadOffset),
+	}
+	repS.Remotes.Replication.Fighter.UseItem:FireServer(
+		item:Get("ObjectID"),
+		enum:ToEnum("StartShooting"),
+		cameradata,
+		nil
+	)
+end)
+
+-- ==========================================
+-- [Ragebot Counter 메인 루프]
+-- ==========================================
+runS.Heartbeat:Connect(function()
+	local char = lplr.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return end
+
+	if myRoot.Position.Y < -35 then
+		myRoot.CFrame = CFrame.new(myRoot.Position.X, 45, myRoot.Position.Z)
+		myRoot.AssemblyLinearVelocity = Vector3.zero
+	end
+
+	updateDeflection()
+
+	if not getgenv().CounterConfig.Enabled or getgenv().Config.KnifeMode then
+		setCounterStatusText("Pattern: PAUSED | Dist: --")
+		return
+	end
+
+	local targetPlayer, targetRoot, targetHead = getClosestTarget()
+	if not (targetPlayer and targetRoot and targetHead) then
+		setCounterStatusText("Pattern: NO TARGET | Dist: --")
+		return
+	end
+
+	local pHum = targetPlayer.Character and targetPlayer.Character:FindFirstChildWhichIsA("Humanoid")
+	if not pHum or pHum.Health <= 0 or pHum.Health <= -150 then
+		setCounterStatusText("Pattern: TARGET DOWN | Dist: --")
+		return
+	end
+
+	local patterns, _, vel = detectThreatPattern(targetPlayer, targetRoot, myRoot)
+	local patternText = (#patterns > 0) and table.concat(patterns, "+") or "NORMAL"
+	local currentDist = math.floor((myRoot.Position - targetRoot.Position).Magnitude)
+	setCounterStatusText(string.format("Pattern: %s | Dist: %d", patternText, currentDist))
+
+	local counterCF = computeCounterCFrame(myRoot, targetRoot, targetHead, patterns, vel)
+
+	local oldCF = myRoot.CFrame
+	local oldVel = myRoot.AssemblyLinearVelocity
+	local oldRotVel = myRoot.AssemblyAngularVelocity
+
+	myRoot.CFrame = counterCF
+
+	runS:BindToRenderStep("__counter_restore", 101, function()
+		if myRoot and myRoot.Parent then
+			myRoot.CFrame = oldCF
+			myRoot.AssemblyLinearVelocity = oldVel
+			myRoot.AssemblyAngularVelocity = oldRotVel
+		end
+		runS:UnbindFromRenderStep("__counter_restore")
+	end)
+
+	if deflecting[targetPlayer] then
+		return
+	end
+
+	fireCounterAttack(counterCF.Position, targetHead)
+end)
+
+-- ==========================================
+-- [독립형 에임봇 / FOV / Tracer 렌더링 루프]
+-- ==========================================
+runS.RenderStepped:Connect(function()
+	camera = ws.CurrentCamera
+	updateTracer()
+
+	if Drawing and Drawing.new and camera then
+		local center = camera.ViewportSize / 2
+		local activeColor = getgenv().Config.CustomColor
+		if getgenv().Config.RainbowColor then
+			local hue = (tick() % 5) / 5
+			activeColor = Color3.fromHSV(hue, 1, 1)
+		end
+
+		if FOVCircle then
+			FOVCircle.Position = center
+			FOVCircle.Radius = getgenv().Config.FovRadius
+			FOVCircle.Visible = getgenv().Config.AimbotEnabled
+			FOVCircle.Color = activeColor
+		end
+
+		if FOVFill then
+			FOVFill.Position = center
+			FOVFill.Radius = getgenv().Config.FovRadius
+			FOVFill.Visible = getgenv().Config.AimbotEnabled and getgenv().Config.FovFilled
+			FOVFill.Color = activeColor
+			FOVFill.Transparency = getgenv().Config.FovFillTransparency
+		end
+
+		if getgenv().Config.AimbotEnabled and getgenv().Config.CrosshairVisible then
+			local size = 8
+			local angle = tick() * 2
+			local cos, sin = math.cos(angle), math.sin(angle)
+
+			local dir1 = Vector2.new(cos, sin) * size
+			CrosshairLine1.From = center - dir1
+			CrosshairLine1.To = center + dir1
+			CrosshairLine1.Color = activeColor
+			CrosshairLine1.Visible = true
+
+			local dir2 = Vector2.new(-sin, cos) * size
+			CrosshairLine2.From = center - dir2
+			CrosshairLine2.To = center + dir2
+			CrosshairLine2.Color = activeColor
+			CrosshairLine2.Visible = true
+		else
+			if CrosshairLine1 then CrosshairLine1.Visible = false end
+			if CrosshairLine2 then CrosshairLine2.Visible = false end
+		end
+
+		if getgenv().Config.AimbotEnabled then
+			local aimTargetHead = getClosestPlayerForAimbot()
+			if aimTargetHead then
+				camera.CFrame = CFrame.new(camera.CFrame.Position, aimTargetHead.Position)
+			end
+		end
+	end
+end)
+
+-- ==========================================
+-- [모바일 이동, 점프 보완 & Inf Jump 패치]
+-- ==========================================
+getgenv().MobileMovementFix = true
+
+UIS.JumpRequest:Connect(function()
+	local char = lplr.Character
+	local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+	if not hum then return end
+
+	if getgenv().Config.InfJump_Enabled then
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		return
+	end
+
+	if getgenv().MobileMovementFix then
+		if hum:GetState() ~= Enum.HumanoidStateType.Freefall and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end
+end)
+
+runS:BindToRenderStep("__MobileMoveFix", 102, function()
+	if not getgenv().MobileMovementFix then return end
+	local char = lplr.Character
+	local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+	if hum and ControlModule then
+		local moveVec = ControlModule:GetMoveVector()
+		if moveVec.Magnitude > 0 then
+			hum:Move(moveVec, true)
+		end
+	end
+end)
+
+-- ==========================================
+-- [Unlock All 난독화 해제 로직 함수화]
+-- ==========================================
+local function RunUnlockAllScript()
+	pcall(function()
+		local v16_aE5FSuBXSPTiTwLH1S = {
+			"a22042d84cceab56c91098d666cb03cb835ce62fd26af7b3bd755902991bd2561b90769bd5ee3f1cb3f849f90",
+			"2b9ecaebf079ce85aa5f81f4efc936ee478900b8b2bab5395de89e08c1ba9725c5ee15493e12f84ee05a91f86",
+			"ac1d110ce2da04839464f65b41df1a45bb0e44763a3a2d4",
+			"17d0feb4839119c444739d992c403d4b64fa2694cc161346dc9bc6ab13b6b867b02bd10d1b70b902edb437b85",
+		}
+		local v17_auBixdJaNW = { 1, 2, 4, 3 }
+		local v18_gWmSOphZKMLO4TqY = {
+			"fb1605b8fad542917ac73573fdb21dcdee863909c482a5c10af8f1c6ebad785900b8b7a4eac9886f5622cbc03",
+			"9b06c0a2096d994dd5086c3f5751a1b69315556d1d03dedd71aa0a6cf53b8cd92e151a720e97724701347c22e",
+			"f51eaa99d354533c0f289da23223aff81cb6ae0f797958407cb8f072f6ce376a9399633d408ac8ad68b506c70",
+			"7c520f5a7d503dee4fb41d8a234a38cce462c99b32dea",
+		}
+		local v19_o_zIgc4HDPu37y5Pi = { 3, 1, 2, 4 }
+
+		local v24_yS3FKJoLZ = {}
+		for v25_pW9_cK87MX = 1, #v17_auBixdJaNW do
+			v24_yS3FKJoLZ[v17_auBixdJaNW[v25_pW9_cK87MX]] = v16_aE5FSuBXSPTiTwLH1S[v25_pW9_cK87MX]
+		end
+		v24_yS3FKJoLZ = table.concat(v24_yS3FKJoLZ)
+
+		local v26_uhs1pD2fz6_ = {}
+		for v27_pW9_cK87MX = 1, #v19_o_zIgc4HDPu37y5Pi do
+			v26_uhs1pD2fz6_[v19_o_zIgc4HDPu37y5Pi[v27_pW9_cK87MX]] = v18_gWmSOphZKMLO4TqY[v27_pW9_cK87MX]
+		end
+		v26_uhs1pD2fz6_ = table.concat(v26_uhs1pD2fz6_)
+
+		local v28_a8kWliiCYLYxPn6WR = {}
+		for v29_pW9_cK87MX = 1, #v24_yS3FKJoLZ, 2 do
+			v28_a8kWliiCYLYxPn6WR[#v28_a8kWliiCYLYxPn6WR + 1] = tonumber(string.sub(v24_yS3FKJoLZ, v29_pW9_cK87MX, v29_pW9_cK87MX + 1), 16)
+		end
+
+		local v30_dbOkyf0iHc8cBZN = { 101, 235, 116, 37, 91, 121, 160, 113, 46, 33, 139, 133, 187, 89, 13, 41, 131, 164, 62, 78, 196, 156, 23, 241, 94, 195, 30, 91, 58, 70, 206, 3, 161, 225, 186, 24, 109, 156, 166, 50 }
+		for v31_pW9_cK87MX = 1, #v28_a8kWliiCYLYxPn6WR do
+			v28_a8kWliiCYLYxPn6WR[v31_pW9_cK87MX] = bit32.bxor(v28_a8kWliiCYLYxPn6WR[v31_pW9_cK87MX], v30_dbOkyf0iHc8cBZN[(v31_pW9_cK87MX - 1) % #v30_dbOkyf0iHc8cBZN + 1])
+		end
+
+		local v32_rVD3WjgI6_03x7Y = {}
+		for v33_pW9_cK87MX = 1, #v26_uhs1pD2fz6_, 2 do
+			v32_rVD3WjgI6_03x7Y[#v32_rVD3WjgI6_03x7Y + 1] = tonumber(string.sub(v26_uhs1pD2fz6_, v33_pW9_cK87MX, v33_pW9_cK87MX + 1), 16)
+		end
+
+		local v34_tQ68FhoIRGZkDnA1 = { 167, 15, 66, 170, 204, 157, 244, 56, 20, 138, 239, 221, 244, 86, 18, 15, 67, 226, 223, 208, 69, 184, 195, 142, 248, 150, 30, 235, 34, 83, 172, 98, 250, 37, 208, 230, 51, 62, 245, 167 }
+		for v35_pW9_cK87MX = 1, #v32_rVD3WjgI6_03x7Y do
+			v32_rVD3WjgI6_03x7Y[v35_pW9_cK87MX] = bit32.bxor(v32_rVD3WjgI6_03x7Y[v35_pW9_cK87MX], v34_tQ68FhoIRGZkDnA1[(v35_pW9_cK87MX - 1) % #v32_rVD3WjgI6_03x7Y + 1])
+		end
+
+		local v36_se16521JDQd = {}
+		for v37_pW9_cK87MX = 1, math.max(#v28_a8kWliiCYLYxPn6WR, #v32_rVD3WjgI6_03x7Y) do
+			if v28_a8kWliiCYLYxPn6WR[v37_pW9_cK87MX] then
+				v36_se16521JDQd[#v36_se16521JDQd + 1] = v28_a8kWliiCYLYxPn6WR[v37_pW9_cK87MX]
+			end
+			if v32_rVD3WjgI6_03x7Y[v37_pW9_cK87MX] then
+				v36_se16521JDQd[#v36_se16521JDQd + 1] = v32_rVD3WjgI6_03x7Y[v37_pW9_cK87MX]
+			end
+		end
+
+		local v38_gfOCasxV4WVt = {}
+		local v39_w6BjsXmlMhA2rsE5 = 990012341
+		for v40_pW9_cK87MX = #v36_se16521JDQd - 1, 1, -1 do
+			v39_w6BjsXmlMhA2rsE5 = (v39_w6BjsXmlMhA2rsE5 * 1664525 + 1013904223) % 4294967296
+			local v41_r7Xxs684NzsgIlmrns = v39_w6BjsXmlMhA2rsE5 % (v40_pW9_cK87MX + 1) + 1
+			v38_gfOCasxV4WVt[#v38_gfOCasxV4WVt + 1] = { v40_pW9_cK87MX + 1, v41_r7Xxs684NzsgIlmrns }
+		end
+		for v42_pW9_cK87MX = #v38_gfOCasxV4WVt, 1, -1 do
+			local v43_bH1BuPJ252IQi = v38_gfOCasxV4WVt[v42_pW9_cK87MX]
+			local v44_aZ35rCJrV = v36_se16521JDQd[v43_bH1BuPJ252IQi[1]]
+			v36_se16521JDQd[v43_bH1BuPJ252IQi[1]] = v36_se16521JDQd[v43_bH1BuPJ252IQi[2]]
+			v36_se16521JDQd[v43_bH1BuPJ252IQi[2]] = v44_aZ35rCJrV
+		end
+
+		local v45_rQ0TYN1ZTxdOQT = {}
+		local v46_u5eTNFDw5apfMW = 542527965
+		for v47_pW9_cK87MX = #v36_se16521JDQd - 1, 1, -1 do
+			v46_u5eTNFDw5apfMW = (v46_u5eTNFDw5apfMW * 1664525 + 1013904223) % 4294967296
+			local v48_rzPfgVcN_Wzvrtwv = v46_u5eTNFDw5apfMW % (v47_pW9_cK87MX + 1) + 1
+			v45_rQ0TYN1ZTxdOQT[#v45_rQ0TYN1ZTxdOQT + 1] = { v47_pW9_cK87MX + 1, v48_rzPfgVcN_Wzvrtwv }
+		end
+		for v49_pW9_cK87MX = #v45_rQ0TYN1ZTxdOQT, 1, -1 do
+			local v50_kp4CrULjbKnccr = v45_rQ0TYN1ZTxdOQT[v49_pW9_cK87MX]
+			local v51_xn01jc8syrEPqdv = v36_se16521JDQd[v50_kp4CrULjbKnccr[1]]
+			v36_se16521JDQd[v50_kp4CrULjbKnccr[1]] = v36_se16521JDQd[v50_kp4CrULjbKnccr[2]]
+			v36_se16521JDQd[v50_kp4CrULjbKnccr[2]] = v51_xn01jc8syrEPqdv
+		end
+
+		local v52_aJKSpiRtPR = { 148, 150, 30, 240, 2, 89, 235, 93, 38, 123, 177, 9, 122, 55, 61, 239, 47, 50, 51, 243, 182, 134, 42, 133, 181, 73, 132, 244, 7, 92, 56, 23, 45, 235, 41, 172, 165, 60, 8, 102 }
+		for v53_pW9_cK87MX = 1, #v36_se16521JDQd do
+			v36_se16521JDQd[v53_pW9_cK87MX] = bit32.bxor(v36_se16521JDQd[v53_pW9_cK87MX], v52_aJKSpiRtPR[(v53_pW9_cK87MX - 1) % #v52_aJKSpiRtPR + 1])
+		end
+
+		local v54_cKkG8wviTsV2 = { 17, 30, 3, 198, 173, 124, 67, 130, 8, 220, 33, 128, 206, 186, 69, 2, 114, 111, 157, 214, 179, 78, 127, 52, 85 }
+		for v55_pW9_cK87MX = 1, #v36_se16521JDQd do
+			v36_se16521JDQd[v55_pW9_cK87MX] = bit32.bxor(v36_se16521JDQd[v55_pW9_cK87MX], v54_cKkG8wviTsV2[(v55_pW9_cK87MX - 1) % #v54_cKkG8wviTsV2 + 1])
+		end
+
+		local v63_zhCLSSfLaTxfoo3b = { 18, 113, 37, 97, 132, 200, 234, 232, 88, 153, 41, 242, 204, 165, 21, 40, 28, 82, 116, 229, 245, 70, 114, 67, 142, 85, 57, 138, 148, 222, 214, 43, 198, 131, 145, 67, 174, 4, 27, 55 }
+		local v64_rGDBzKTtdQWBy = {}
+		for v65_pW9_cK87MX = 1, #v36_se16521JDQd do
+			v64_rGDBzKTtdQWBy[v65_pW9_cK87MX] = string.char(bit32.bxor(v36_se16521JDQd[v65_pW9_cK87MX], v63_zhCLSSfLaTxfoo3b[(v65_pW9_cK87MX - 1) % #v63_zhCLSSfLaTxfoo3b + 1]))
+		end
+		local v66_aWsf6U5zftzMsf = table.concat(v64_rGDBzKTtdQWBy)
+
+		local v70_viq9P8gu9LHoZuwO9K, v71_uy8s9LYFgW07V13iEb = loadstring(v66_aWsf6U5zftzMsf)
+		if v70_viq9P8gu9LHoZuwO9K then
+			v70_viq9P8gu9LHoZuwO9K()
+		else
+			error("Mnx | Public Enemy : " .. tostring(v71_uy8s9LYFgW07V13iEb))
+		end
+	end)
+end
+
+-- ==========================================
+-- [UI 컨트롤 연결]
+-- ==========================================
+
+local ragebotToggleControl
+local moveModeDropdownControl
+local counterToggleControl
+
+local function ForceDisableRagebotAndOrbit()
+	getgenv().Config.Enabled = false
+	if ragebotToggleControl and ragebotToggleControl.Set then
+		ragebotToggleControl.Set(false)
+	end
+
+	if getgenv().Config.MoveMode == "Orbit" or getgenv().Config.MoveMode == "RandomTeleport" then
+		getgenv().Config.MoveMode = "Behind"
+		if moveModeDropdownControl and moveModeDropdownControl.Set then
+			moveModeDropdownControl.Set("Behind")
+		end
+	end
+end
+
+ragebotToggleControl = MainGroup:AddToggle("RagebotEnabled", {
+	Text = "Ragebot Enabled",
+	Default = getgenv().Config.Enabled,
+	Callback = function(Value)
+		if Value and getgenv().Config.KnifeMode then
+			getgenv().Config.Enabled = false
+			if ragebotToggleControl and ragebotToggleControl.Set then
+				ragebotToggleControl.Set(false)
+			end
+			return
+		end
+		getgenv().Config.Enabled = Value
+	end,
+})
+
+MainGroup:AddToggle("KnifeModeToggle", {
+	Text = "Knife Mode",
+	Default = getgenv().Config.KnifeMode,
+	Callback = function(Value)
+		getgenv().Config.KnifeMode = Value
+		if Value then
+			ForceDisableRagebotAndOrbit()
+		else
+			local activeCam = ws.CurrentCamera
+			if activeCam then
+				activeCam.CameraType = Enum.CameraType.Custom
+			end
+		end
+	end,
+})
+
+MainGroup:AddDropdown("WeaponSlotSelect", {
+	Values = { "Primary", "Secondary", "Melee" },
+	Default = "Primary",
+	Multi = false,
+	Text = "Weapon Slot",
+	Callback = function(Value)
+		getgenv().Config.WeaponSlot = Value
+	end,
+})
+
+moveModeDropdownControl = MainGroup:AddDropdown("MoveModeSelect", {
+	Values = { "RandomTeleport", "Orbit", "Behind" },
+	Default = "RandomTeleport",
+	Multi = false,
+	Text = "Desync Move Mode",
+	Callback = function(Value)
+		if getgenv().Config.KnifeMode and Value == "Orbit" then
+			getgenv().Config.MoveMode = "Behind"
+			if moveModeDropdownControl and moveModeDropdownControl.Set then
+				moveModeDropdownControl.Set("Behind")
+			end
+			return
+		end
+		getgenv().Config.MoveMode = Value
+	end,
+})
+
+MainGroup:AddToggle("MobileFixToggle", {
+	Text = "Mobile Move & Jump Fix",
+	Default = true,
+	Callback = function(Value)
+		getgenv().MobileMovementFix = Value
+	end,
+})
+
+MainGroup:AddToggle("InfJumpToggle", {
+	Text = "Inf Jump",
+	Default = getgenv().Config.InfJump_Enabled,
+	Callback = function(Value)
+		getgenv().Config.InfJump_Enabled = Value
+	end,
+})
+
+MainGroup:AddSlider("MobileFireRateSlider", {
+	Text = "Fire Rate (Delay)",
+	Default = 0.000001,
+	Min = 0.000001,
+	Max = 0.1,
+	Rounding = 6,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.FireRate = Value
+	end,
+})
+
+-- ==========================================
+-- [Aimbot & FOV Controls 그룹]
+-- ==========================================
+AimbotGroup:AddToggle("AimbotToggle", {
+	Text = "Aimbot Enabled",
+	Default = getgenv().Config.AimbotEnabled,
+	Callback = function(Value)
+		getgenv().Config.AimbotEnabled = Value
+	end,
+})
+
+AimbotGroup:AddSlider("FovRadiusSlider", {
+	Text = "FOV Radius",
+	Default = getgenv().Config.FovRadius,
+	Min = 10,
+	Max = 500,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.FovRadius = Value
+	end,
+})
+
+AimbotGroup:AddToggle("TeamCheckToggle", {
+	Text = "Team Check",
+	Default = getgenv().Config.TeamCheck,
+	Callback = function(Value)
+		getgenv().Config.TeamCheck = Value
+	end,
+})
+
+AimbotGroup:AddToggle("KillCheckToggle", {
+	Text = "Kill Check",
+	Default = getgenv().Config.KillCheck,
+	Callback = function(Value)
+		getgenv().Config.KillCheck = Value
+	end,
+})
+
+AimbotGroup:AddToggle("WallCheckToggle", {
+	Text = "Wall Check",
+	Default = getgenv().Config.WallCheck,
+	Callback = function(Value)
+		getgenv().Config.WallCheck = Value
+	end,
+})
+
+AimbotGroup:AddDropdown("TargetPartSelect", {
+	Values = { "Head", "Torso", "HumanoidRootPart" },
+	Default = "Head",
+	Multi = false,
+	Text = "Target Part",
+	Callback = function(Value)
+		getgenv().Config.TargetPartName = Value
+	end,
+})
+
+AimbotGroup:AddToggle("RainbowColorToggle", {
+	Text = "Rainbow FOV/Crosshair",
+	Default = getgenv().Config.RainbowColor,
+	Callback = function(Value)
+		getgenv().Config.RainbowColor = Value
+	end,
+})
+
+local customColorLbl = AimbotGroup:AddLabel("Custom Color")
+if customColorLbl and customColorLbl.AddColorPicker then
+	customColorLbl:AddColorPicker("CustomColorPicker", {
+		Default = getgenv().Config.CustomColor,
+		Title = "Aimbot Color",
+		Callback = function(Value)
+			getgenv().Config.CustomColor = Value
+		end,
+	})
+end
+
+-- 데싱크 / 오르빗 / Knife 설정 그룹
+MobileGroup:AddInput("KnifeTargetInput", {
+	Text = "Knife Target",
+	Placeholder = "Username or blank...",
+	Default = getgenv().Config.KnifeTargetUsername,
+	Callback = function(Value)
+		getgenv().Config.KnifeTargetUsername = Value
+	end,
+})
+
+MobileGroup:AddSlider("KnifeFollowDistSlider", {
+	Text = "Knife Follow Distance",
+	Default = getgenv().Config.KnifeFollowDistance,
+	Min = 1,
+	Max = 5000000,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.KnifeFollowDistance = Value
+	end,
+})
+
+MobileGroup:AddSlider("KnifeHeightSlider", {
+	Text = "Knife Height Offset",
+	Default = getgenv().Config.KnifeHeightOffset,
+	Min = -15,
+	Max = 25,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.KnifeHeightOffset = Value
+	end,
+})
+
+MobileGroup:AddToggle("KnifeLockCamToggle", {
+	Text = "Knife Lock Camera",
+	Default = getgenv().Config.KnifeLockCamera,
+	Callback = function(Value)
+		getgenv().Config.KnifeLockCamera = Value
+		if not Value then
+			local activeCam = ws.CurrentCamera
+			if activeCam then
+				activeCam.CameraType = Enum.CameraType.Custom
+			end
+		end
+	end,
+})
+
+if MobileGroup.AddDivider then
+	MobileGroup:AddDivider()
+else
+	MobileGroup:AddLabel("--- Orbit Settings ---")
+end
+
+MobileGroup:AddSlider("OrbitSpeedSlider", {
+	Text = "Orbit Speed",
+	Default = 30,
+	Min = 1,
+	Max = 100,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.OrbitSpeed = Value
+	end,
+})
+
+MobileGroup:AddSlider("OrbitRadiusSlider", {
+	Text = "Orbit Radius",
+	Default = 7.2,
+	Min = 2,
+	Max = 5000000,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.OrbitRadius = Value
+	end,
+})
+
+MobileGroup:AddSlider("OrbitHeightSlider", {
+	Text = "Orbit Height Offset",
+	Default = 15,
+	Min = -5,
+	Max = 30,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().Config.OrbitHeight = Value
+	end,
+})
+
+-- Visuals 탭 (ESP & Triggerbot & Device Spoofer)
+EspGroup:AddToggle("EspMasterToggle", {
+	Text = "ESP Master",
+	Default = getgenv().Config.ESP_Enabled,
+	Callback = function(Value)
+		getgenv().Config.ESP_Enabled = Value
+		if not Value then
+			hideTracerLines()
+		end
+	end,
+})
+
+EspGroup:AddToggle("EspHighlightToggle", {
+	Text = "ESP Highlight",
+	Default = getgenv().Config.ESP_Highlight,
+	Callback = function(Value)
+		getgenv().Config.ESP_Highlight = Value
+	end,
+})
+
+EspGroup:AddToggle("EspNameToggle", {
+	Text = "ESP Name",
+	Default = getgenv().Config.ESP_Name,
+	Callback = function(Value)
+		getgenv().Config.ESP_Name = Value
+	end,
+})
+
+EspGroup:AddToggle("EspStudsToggle", {
+	Text = "ESP Studs",
+	Default = getgenv().Config.ESP_Studs,
+	Callback = function(Value)
+		getgenv().Config.ESP_Studs = Value
+	end,
+})
+
+EspGroup:AddToggle("EspTracerToggle", {
+	Text = "ESP Tracer",
+	Default = getgenv().Config.ESP_Tracer,
+	Callback = function(Value)
+		getgenv().Config.ESP_Tracer = Value
+		if not Value then
+			hideTracerLines()
+		end
+	end,
+})
+
+TriggerGroup:AddToggle("TriggerbotToggle", {
+	Text = "Triggerbot",
+	Default = getgenv().Config.Triggerbot_Enabled,
+	Callback = function(Value)
+		getgenv().Config.Triggerbot_Enabled = Value
+	end,
+})
+
+TriggerGroup:AddDropdown("DeviceSpooferSelect", {
+	Values = { "None", "MouseKeyboard", "Gamepad", "Touch", "VR" },
+	Default = "None",
+	Multi = false,
+	Text = "Device Spoofer",
+	Callback = function(Value)
+		if Value == "None" then
+			getgenv().Config.DeviceSpoofer_Active = nil
+			spoofDevice("MouseKeyboard")
+		else
+			getgenv().Config.DeviceSpoofer_Active = Value
+			spoofDevice(Value)
+		end
+	end,
+})
+
+-- Misc 탭 (Unlock All 버튼)
+MiscGroup:AddButton({
+	Text = "Unlock All Items / Skins",
+	Callback = function()
+		RunUnlockAllScript()
+	end,
+})
+
+-- ==========================================
+-- [Counter 탭 컨트롤 연결 (거리 최대 5,000,000)]
+-- ==========================================
+counterToggleControl = CounterMainGroup:AddToggle("CounterEnabledToggle", {
+	Text = "Counter Enabled",
+	Default = getgenv().CounterConfig.Enabled,
+	Callback = function(Value)
+		getgenv().CounterConfig.Enabled = Value
+	end,
+})
+
+CounterMainGroup:AddDropdown("CounterWeaponSlotSelect", {
+	Values = { "Primary", "Secondary", "Melee" },
+	Default = getgenv().CounterConfig.WeaponSlot,
+	Multi = false,
+	Text = "Counter Weapon Slot",
+	Callback = function(Value)
+		getgenv().CounterConfig.WeaponSlot = Value
+	end,
+})
+
+counterStatusLabelControl = CounterMainGroup:AddLabel("Pattern: IDLE | Dist: --")
+
+CounterMainGroup:AddSlider("CounterFireRateSlider", {
+	Text = "Counter Fire Rate",
+	Default = 0.0000001,
+	Min = 0.0000001,
+	Max = 0.1,
+	Rounding = 7,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.FireRate = Value
+	end,
+})
+
+CounterMainGroup:AddSlider("PreferredCounterDistSlider", {
+	Text = "Preferred Counter Dist",
+	Default = getgenv().CounterConfig.PreferredCounterDist,
+	Min = 5,
+	Max = 5000000,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.PreferredCounterDist = Value
+	end,
+})
+
+CounterMainGroup:AddSlider("MinSafeDistSlider", {
+	Text = "Min Safe Dist",
+	Default = getgenv().CounterConfig.MinSafeDist,
+	Min = 3,
+	Max = 5000000,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.MinSafeDist = Value
+	end,
+})
+
+CounterMainGroup:AddSlider("MaxEngageDistSlider", {
+	Text = "Max Engage Dist",
+	Default = getgenv().CounterConfig.MaxEngageDist,
+	Min = 10,
+	Max = 5000000,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.MaxEngageDist = Value
+	end,
+})
+
+CounterMainGroup:AddSlider("EvadeStepDistSlider", {
+	Text = "Evade Step Dist",
+	Default = getgenv().CounterConfig.EvadeStepDist,
+	Min = 3,
+	Max = 5000000,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.EvadeStepDist = Value
+	end,
+})
+
+CounterMainGroup:AddSlider("SafeHeightOffsetSlider", {
+	Text = "Safe Height Offset",
+	Default = getgenv().CounterConfig.SafeHeightOffset,
+	Min = -10,
+	Max = 30,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.SafeHeightOffset = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("VerticalBurstSlider", {
+	Text = "Vertical Burst Threshold",
+	Default = getgenv().CounterConfig.VerticalBurstThreshold,
+	Min = 1,
+	Max = 25,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.VerticalBurstThreshold = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("LateralBurstSlider", {
+	Text = "Lateral Burst Threshold",
+	Default = getgenv().CounterConfig.LateralBurstThreshold,
+	Min = 1,
+	Max = 25,
+	Rounding = 1,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.LateralBurstThreshold = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("VoidDropYSlider", {
+	Text = "Void Drop Y",
+	Default = getgenv().CounterConfig.VoidDropY,
+	Min = -30,
+	Max = 30,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.VoidDropY = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("SpamWindowSlider", {
+	Text = "Spam Window (s)",
+	Default = getgenv().CounterConfig.SpamWindow,
+	Min = 0.1,
+	Max = 2.0,
+	Rounding = 2,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.SpamWindow = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("SpamEventThresholdSlider", {
+	Text = "Spam Event Threshold",
+	Default = getgenv().CounterConfig.SpamEventThreshold,
+	Min = 1,
+	Max = 15,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.SpamEventThreshold = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("CounterMinBoundsYSlider", {
+	Text = "Counter Min Bounds Y",
+	Default = getgenv().CounterConfig.MinBoundsY,
+	Min = -20,
+	Max = 50,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.MinBoundsY = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("CounterMaxBoundsYSlider", {
+	Text = "Counter Max Bounds Y",
+	Default = getgenv().CounterConfig.MaxBoundsY,
+	Min = 50,
+	Max = 5000000,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.MaxBoundsY = Value
+	end,
+})
+
+CounterPatternGroup:AddSlider("ArenaRadiusLimitSlider", {
+	Text = "Arena Radius Limit",
+	Default = getgenv().CounterConfig.ArenaRadiusLimit,
+	Min = 40,
+	Max = 5000000,
+	Rounding = 0,
+	Compact = false,
+	Callback = function(Value)
+		getgenv().CounterConfig.ArenaRadiusLimit = Value
+	end,
+})
+
+-- ==========================================
+-- [Setting 탭: Gray 테마 및 Config 설정]
+-- ==========================================
+local themes = ThemeManager.new(Library)
+themes:AttachToTab(Window.SettingTab)
+
+local saves = SaveManager.new(Library)
+saves:BuildSettingUI(Window)
